@@ -45,7 +45,12 @@ from .const import (
     ZONE2,
     ZONE3,
 )
-from .exceptions import AvrCommandError, AvrProcessingError, AvrRequestError
+from .exceptions import (
+    AvrCommandError,
+    AvrInvalidResponseError,
+    AvrProcessingError,
+    AvrRequestError,
+)
 from .foundation import DenonAVRFoundation
 
 _LOGGER = logging.getLogger(__name__)
@@ -136,6 +141,7 @@ class DenonAVRInput(DenonAVRFoundation):
         ),
         default=attr.Factory(set),
     )
+    _deviceinfo_cache_generation: int = attr.ib(converter=int, default=0)
     _media_update_handle: asyncio.TimerHandle = attr.ib(default=None)
     _input_func_update_lock: asyncio.Lock = attr.ib(default=attr.Factory(asyncio.Lock))
 
@@ -470,10 +476,15 @@ class DenonAVRInput(DenonAVRFoundation):
         try:
             # Deviceinfo.xml is static and can be cached for the whole time
             xml = await self._device.api.async_get_xml(
-                self._device.urls.deviceinfo, cache_id=id(self._device)
+                self._device.urls.deviceinfo,
+                cache_id=(id(self._device), self._deviceinfo_cache_generation),
             )
         except AvrRequestError as err:
             _LOGGER.debug("Error when getting sources: %s", err)
+            if isinstance(err, AvrInvalidResponseError):
+                # The raw response is cached before it is parsed, so use a new
+                # cache key to not keep serving the malformed response.
+                self._deviceinfo_cache_generation += 1
             raise
 
         receiver_sources = {}
