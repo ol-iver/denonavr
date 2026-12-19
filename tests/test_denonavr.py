@@ -197,6 +197,41 @@ class TestMainFunctions:
 
     @pytest.mark.asyncio
     @pytest.mark.httpx_mock(can_send_already_matched_responses=True)
+    async def test_port_80_redirected_to_https(self, httpx_mock: HTTPXMock):
+        """Use AppCommand.xml on port 8080 when port 80 redirects to HTTPS.
+
+        An AVR-X3400H on HEOS 3.139.173 answers Deviceinfo.xml on port 80
+        but redirects AppCommand.xml and the status XML there to HTTPS, which
+        refuses them (#438). It answers both on port 8080.
+        """
+
+        def redirecting_port_80(request: httpx.Request, *args, **kwargs):
+            if request.url.port == 8080:
+                return self.custom_matcher(request)
+            if request.url.path == DEVICEINFO_URL:
+                return httpx.Response(
+                    status_code=200,
+                    content=get_sample_content(
+                        f"{self.testing_receiver}-Deviceinfo-8080.xml"
+                    ),
+                )
+            return httpx.Response(
+                status_code=301,
+                headers={"Location": f"https://{FAKE_IP}{request.url.path}"},
+            )
+
+        httpx_mock.add_callback(redirecting_port_80)
+        self.testing_receiver = "AVC-X3700H"
+        self.denon = denonavr.DenonAVR(FAKE_IP, add_zones=ZONE2)
+        await self.denon.async_setup()
+        assert self.denon.receiver_type == denonavr.const.AVR_X_2016.type
+        assert self.denon.receiver_port == denonavr.const.AVR_X_2016.port
+        await self.denon.async_update()
+        assert self.denon.power is not None
+        assert len(self.denon.input_func_list) > 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.httpx_mock(can_send_already_matched_responses=True)
     async def test_input_func_switch(self, httpx_mock: HTTPXMock):
         """Switch through all input functions of all tested receivers."""
         httpx_mock.add_callback(self.custom_matcher)
