@@ -613,8 +613,17 @@ class DenonAVRDeviceInfo:
                 raise
             except AvrRequestError as err:
                 _LOGGER.debug("Request error when identifying update method: %s", err)
-                self.use_avr_2016_update = False
-                _LOGGER.info("AVR-X device, AppCommand.xml interface not supported")
+                xml = await self._async_appcommand_on_avr_x_2016_port()
+                if xml is None:
+                    self.use_avr_2016_update = False
+                    _LOGGER.info("AVR-X device, AppCommand.xml interface not supported")
+                else:
+                    self.use_avr_2016_update = True
+                    _LOGGER.info(
+                        "AVR-X device, using AppCommand.xml interface on port %s",
+                        self.api.port,
+                    )
+                    self._set_friendly_name(xml)
             else:
                 self.use_avr_2016_update = True
                 _LOGGER.info("AVR-X device, using AppCommand.xml interface")
@@ -638,6 +647,33 @@ class DenonAVRDeviceInfo:
                     self.friendly_name = "Denon AVR"
             else:
                 self._set_friendly_name(xml)
+
+    async def _async_appcommand_on_avr_x_2016_port(self) -> Optional[ET.Element]:
+        """
+        Try AppCommand.xml on the port of 2016 and later receivers.
+
+        Some of these receivers answer Deviceinfo.xml on port 80 too, so they
+        are identified as AVR-X, but redirect the rest of port 80 to HTTPS,
+        which refuses the request (AVR-X3400H on HEOS 3.139.173, #438). When
+        AppCommand.xml answers on port 8080, the receiver is an AVR-X 2016.
+        Returns the answer, or None with the port left as it was.
+        """
+        if self.receiver != AVR_X:
+            return None
+        port = self.api.port
+        self.api.port = AVR_X_2016.port
+        try:
+            xml = await self.api.async_post_appcommand(
+                self.urls.appcommand, (AppCommands.GetFriendlyName,)
+            )
+        except (AvrTimoutError, AvrNetworkError, AvrRequestError) as err:
+            _LOGGER.debug(
+                "No AppCommand.xml on port %s either: %s", AVR_X_2016.port, err
+            )
+            self.api.port = port
+            return None
+        self.receiver = AVR_X_2016
+        return xml
 
     def _set_friendly_name(self, xml: ET.Element) -> None:
         """Set FriendlyName from result xml."""
