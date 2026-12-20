@@ -380,6 +380,17 @@ class TestMainFunctions:
         api.unregister_callback("ALL", mock_callback.method)
 
     @pytest.mark.asyncio
+    async def test_unregister_unknown_callback_does_not_raise(self):
+        """Unregistering a callback that is not registered does nothing."""
+        registered = mock.Mock()
+        unknown = mock.Mock()
+        api = DenonAVRTelnetApi()
+        api.register_callback("ALL", registered.method)
+        api.unregister_callback("ALL", unknown.method)
+        api.unregister_callback("ALL", registered.method)
+        api.unregister_callback("ALL", registered.method)
+
+    @pytest.mark.asyncio
     async def test_connect_connectionrefused_raises_networkerror(self):
         """Connect raises NetworkError when ConnectionRefused."""
         api = DenonAVRTelnetApi()
