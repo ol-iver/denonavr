@@ -776,7 +776,7 @@ class DenonAVRTelnetApi:
         self, event: str, callback: Callable[[str, str, str], None]
     ) -> None:
         """Unregister a callback handler for an event type."""
-        if event not in self._callbacks.keys():
+        if callback not in self._callbacks.get(event, []):
             return
         self._callbacks[event].remove(callback)
 
