@@ -140,17 +140,26 @@ async def async_send_ssdp_broadcast_ip(ip_addr: str) -> Set[str]:
 
     # Prepare socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-    sock.bind((ip_addr, 0))
+    try:
+        sock.bind((ip_addr, 0))
 
-    # Get asyncio loop
-    loop = asyncio.get_event_loop()
-    transport, protocol = await loop.create_datagram_endpoint(DenonAVRSSDP, sock=sock)
+        # Get asyncio loop
+        loop = asyncio.get_event_loop()
+        transport, protocol = await loop.create_datagram_endpoint(
+            DenonAVRSSDP, sock=sock
+        )
+    except OSError as err:
+        # One unusable adapter must not stop discovery on the others
+        sock.close()
+        _LOGGER.debug("Unable to send SSDP queries using ip %s: %s", ip_addr, err)
+        return set()
 
-    # Wait for the timeout period
-    await asyncio.sleep(SSDP_MX)
-
-    # Close the connection
-    transport.close()
+    try:
+        # Wait for the timeout period
+        await asyncio.sleep(SSDP_MX)
+    finally:
+        # Close the connection
+        transport.close()
 
     _LOGGER.debug(
         "Got %s results after SSDP queries using ip %s", len(protocol.urls), ip_addr
@@ -239,7 +248,8 @@ class DenonAVRSSDP(asyncio.DatagramProtocol):
         # Some string operations to get the receivers URL
         # which could be found between LOCATION and end of line of the response
         _LOGGER.debug("Response to SSDP call received: %s", data)
-        data_text = data.decode("utf-8")
+        # Other devices on the network may answer with bytes that are not UTF-8
+        data_text = data.decode("utf-8", errors="replace")
         match = SSDP_LOCATION_PATTERN.search(data_text)
         if match:
             self.urls.add(match.group(0))
