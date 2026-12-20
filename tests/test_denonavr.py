@@ -18,7 +18,7 @@ import denonavr
 from denonavr.api import DenonAVRTelnetApi, DenonAVRTelnetProtocol
 from denonavr.const import SOUND_MODE_MAPPING, STATE_OFF, STATE_ON
 from denonavr.decorators import async_handle_receiver_exceptions
-from denonavr.exceptions import AvrNetworkError, AvrTimoutError
+from denonavr.exceptions import AvrNetworkError, AvrRequestError, AvrTimoutError
 
 FAKE_IP = "10.0.0.0"
 
@@ -429,6 +429,11 @@ class TestMainFunctions:
         [
             (httpx.ConnectError, AvrNetworkError),
             (httpx.ConnectTimeout, AvrTimoutError),
+            (httpx.ProxyError, AvrNetworkError),
+            (httpx.UnsupportedProtocol, AvrNetworkError),
+            (httpx.LocalProtocolError, AvrNetworkError),
+            (httpx.DecodingError, AvrRequestError),
+            (httpx.TooManyRedirects, AvrRequestError),
         ],
     )
     async def test_request_error_message_includes_url(
@@ -452,6 +457,19 @@ class TestMainFunctions:
         assert url in str(exc_info.value)
         # the original request is still attached for programmatic access
         assert exc_info.value.request.url == httpx.URL(url)
+
+    @pytest.mark.asyncio
+    async def test_http_error_without_request_becomes_request_error(self):
+        """An httpx error that carries no request still becomes a DenonAvrError."""
+
+        @async_handle_receiver_exceptions
+        async def failing_request():
+            raise httpx.DecodingError("Malformed content")
+
+        with pytest.raises(AvrRequestError) as exc_info:
+            await failing_request()
+
+        assert exc_info.value.request is None
 
     @pytest.mark.asyncio
     @pytest.mark.httpx_mock(can_send_already_matched_responses=True)

@@ -10,7 +10,7 @@ This module implements the REST API to Denon AVR receivers.
 import inspect
 import logging
 from functools import wraps
-from typing import Callable, TypeVar
+from typing import Callable, Optional, TypeVar
 
 import httpx
 from asyncstdlib import lru_cache
@@ -63,8 +63,32 @@ def async_handle_receiver_exceptions(func: Callable[..., AnyT]) -> Callable[...,
             raise AvrInvalidResponseError(
                 f"RemoteProtocolError for {err.request.url}: {err}", err.request
             ) from err
+        except httpx.TransportError as err:
+            # Other transport errors, e.g. ProxyError or UnsupportedProtocol
+            _LOGGER.debug(
+                "Transport error exception on request %s: %s", err.request, err
+            )
+            raise AvrNetworkError(
+                f"{type(err).__name__} for {err.request.url}: {err}", err.request
+            ) from err
+        except httpx.HTTPError as err:
+            # Remaining errors, e.g. DecodingError or TooManyRedirects
+            request = _request_of(err)
+            url = request.url if request is not None else None
+            _LOGGER.debug("HTTP error on request %s: %s", request, err)
+            raise AvrRequestError(
+                f"{type(err).__name__} for {url}: {err}", request
+            ) from err
 
     return wrapper
+
+
+def _request_of(err: httpx.HTTPError) -> Optional[httpx.Request]:
+    """Return the request of an httpx error, or None if it has none."""
+    try:
+        return err.request
+    except RuntimeError:
+        return None
 
 
 def cache_result(func: Callable[..., AnyT]) -> Callable[..., AnyT]:
