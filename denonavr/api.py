@@ -751,8 +751,10 @@ class DenonAVRTelnetApi:
                     )
                 else:
                     _LOGGER.info("%s: Telnet reconnected", self.host)
-                    break
 
+            # Keep this task alive through the backoff even after a successful
+            # connect. An immediate disconnect would otherwise start a new
+            # task with no delay. A healthy connection ends the loop above.
             await asyncio.sleep(backoff)
             backoff = min(30.0, backoff * 2)
 
