@@ -380,6 +380,46 @@ class TestMainFunctions:
         api.unregister_callback("ALL", mock_callback.method)
 
     @pytest.mark.asyncio
+    async def test_telnet_reconnect_backs_off_on_immediate_disconnect(self):
+        """Back off when the receiver accepts connections and drops them again."""
+        api = DenonAVRTelnetApi()
+        loop = asyncio.get_running_loop()
+        protocols = []
+        delays = []
+        sleep = asyncio.sleep
+        recovered = asyncio.Event()
+
+        def create_connection(factory, host, port):
+            protocol = factory()
+            transport = mock.Mock(is_closing=lambda: False)
+            protocol.connection_made(transport)
+            protocols.append(protocol)
+            if len(protocols) in (2, 3):
+                loop.call_soon(protocol.connection_lost, None)
+            elif len(protocols) == 4:
+                recovered.set()
+            return transport, protocol
+
+        async def skip_delay(delay):
+            delays.append(delay)
+            await sleep(0)  # Let any pending connection_lost callback run.
+
+        with (
+            mock.patch.object(loop, "create_connection", side_effect=create_connection),
+            mock.patch.object(api, "_async_trigger_updates"),
+            mock.patch("asyncio.sleep", side_effect=skip_delay),
+        ):
+            await api.async_connect()
+            try:
+                protocols[0].connection_lost(None)
+                await asyncio.wait_for(recovered.wait(), timeout=1)
+                assert api.healthy
+                assert len(protocols) == 4
+                assert delays[:2] == [0.5, 1.0]
+            finally:
+                await api.async_disconnect()
+
+    @pytest.mark.asyncio
     async def test_connect_connectionrefused_raises_networkerror(self):
         """Connect raises NetworkError when ConnectionRefused."""
         api = DenonAVRTelnetApi()
