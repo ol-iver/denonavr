@@ -237,6 +237,33 @@ class TestMainFunctions:
 
     @pytest.mark.asyncio
     @pytest.mark.httpx_mock(can_send_already_matched_responses=True)
+    async def test_netaudio_with_empty_first_line(self, httpx_mock: HTTPXMock):
+        """An empty first line of the net audio status does not break the update."""
+
+        def matcher(request: httpx.Request, *args, **kwargs):
+            resp = self.custom_matcher(request, *args, **kwargs)
+            content = resp.content.decode("utf-8")
+            if request.url.path in (STATUS_URL, MAINZONE_URL):
+                content = content.replace(
+                    "<InputFuncSelect><value>BD", "<InputFuncSelect><value>NET/USB"
+                )
+            elif request.url.path == NETAUDIOSTATUS_URL:
+                content = content.replace(
+                    "<value>DENON:[AVR-1912]</value>", "<value></value>"
+                )
+            return httpx.Response(status_code=resp.status_code, content=content)
+
+        httpx_mock.add_callback(matcher)
+        self.testing_receiver = "AVR-1912"
+        self.denon = denonavr.DenonAVR(FAKE_IP, add_zones=NO_ZONES)
+        await self.denon.async_setup()
+        await self.denon.async_update()
+        assert self.denon.input_func == "NET/USB"
+        assert self.denon.state == "stopped"
+        assert self.denon.volume is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.httpx_mock(can_send_already_matched_responses=True)
     async def test_sound_mode(self, httpx_mock: HTTPXMock):
         """Check if a valid sound mode is returned."""
         httpx_mock.add_callback(self.custom_matcher)

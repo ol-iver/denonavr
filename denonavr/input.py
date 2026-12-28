@@ -898,7 +898,8 @@ class DenonAVRInput(DenonAVRFoundation):
                 hash=hash((self._title, self._artist, self._album)),
             )
 
-        if self._netaudio_state.startswith(NETAUDIO_PLAYING):
+        # An empty first line of the status XML leaves the state None
+        if (self._netaudio_state or "").startswith(NETAUDIO_PLAYING):
             # It is not possible to see if the device is playing or paused.
             # We assume it is playing first.
             # Then, the state might be changed by async_play, async_pause
